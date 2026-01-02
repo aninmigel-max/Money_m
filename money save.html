@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Простой калькулятор распределения</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    :root{ --bg:#0f0f0f; --card:#1c1c1c; --soft:#2a2a2a; --muted:rgba(255,255,255,.72); --accent:#00ff88; }
+    *{ box-sizing:border-box; }
+    body{ margin:0; font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; background:var(--bg); color:#fff; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+    .card{ width:100%; max-width:420px; background:var(--card); border-radius:18px; padding:18px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+    h1{ margin:0 0 6px; font-size:20px; text-align:center; }
+    .sub{ margin:0 0 14px; font-size:13px; color:var(--muted); text-align:center; }
+
+    .field{ background:var(--soft); padding:12px; border-radius:14px; }
+    label{ display:flex; justify-content:space-between; gap:10px; font-size:13px; color:var(--muted); margin-bottom:8px; }
+    input[type="number"]{ width:100%; padding:12px; border:0; outline:0; border-radius:12px; font-size:16px; background:#111; color:#fff; }
+
+    .chips{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .chip{ padding:10px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.04); color:#fff; cursor:pointer; user-select:none; font-size:13px; }
+    .chip.active{ border-color: rgba(0,255,136,.55); background: rgba(0,255,136,.14); }
+
+    .sliderWrap{ margin-top:10px; }
+    input[type="range"]{ width:100%; }
+    .hint{ margin-top:10px; font-size:12px; color:var(--muted); line-height:1.35; }
+
+    .results{ margin-top:14px; display:grid; gap:10px; }
+    .box{ background:var(--soft); padding:12px; border-radius:14px; display:flex; justify-content:space-between; align-items:center; }
+    .amt{ font-variant-numeric: tabular-nums; }
+    .pc{ color:var(--accent); }
+    .reserve{ color:#ff6b6b; }
+    .food{ color:#ffd166; }
+    .daily{ color:#4dabf7; }
+    .error{ background: rgba(255,107,107,.15); border:1px solid rgba(255,107,107,.35); }
+
+    .footer{ margin-top:14px; display:flex; gap:10px; }
+    .btn{ flex:1; padding:14px; border:0; border-radius:14px; font-weight:800; cursor:pointer; font-size:14px; }
+    .btn.primary{ background:var(--accent); color:#08150f; }
+    .btn.ghost{ background: rgba(255,255,255,.06); color:#fff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>⚡ Распределение денег</h1>
+    <p class="sub">Вводишь сумму — всё делится само.</p>
+
+    <div class="field">
+      <label><span>Сумма (₩)</span><span id="sumFmt" class="amt">—</span></label>
+      <input id="sum" type="number" inputmode="numeric" placeholder="Напр: 500000" />
+
+      <div class="sliderWrap">
+        <label><span>На комп</span><span id="pcPctLabel" class="amt">40%</span></label>
+        <input id="pcPct" type="range" min="25" max="60" step="1" value="40" />
+
+        <div class="chips" aria-label="Пресеты">
+          <div class="chip" data-pct="30">30%</div>
+          <div class="chip" data-pct="35">35%</div>
+          <div class="chip active" data-pct="40">40%</div>
+          <div class="chip" data-pct="45">45%</div>
+          <div class="chip" data-pct="50">50%</div>
+        </div>
+
+        <div class="hint">🔒 «Не трогаем» фикс: <b>20%</b>. Остаток делим <b>50/50</b> на еду и повседневку.</div>
+      </div>
+    </div>
+
+    <div class="results" id="results"></div>
+
+    <div class="footer">
+      <button class="btn ghost" id="resetBtn">Сброс</button>
+      <button class="btn primary" id="saveBtn">Сохранить</button>
+    </div>
+
+    <div class="hint" id="note"></div>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const fmt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString('ru-RU') + ' ₩' : '—');
+
+    const state = { sum: 0, pcPct: 40 };
+    const RESERVE_PCT = 20; // фикс «не трогаем»
+
+    function load(){
+      try{
+        const saved = JSON.parse(localStorage.getItem('simple_budget_v1') || 'null');
+        if(saved) Object.assign(state, saved);
+      }catch(e){}
+    }
+
+    function save(){
+      localStorage.setItem('simple_budget_v1', JSON.stringify(state));
+      el('note').textContent = 'Сохранил ✅';
+      setTimeout(()=>{ el('note').textContent=''; }, 1200);
+    }
+
+    function resetAll(){
+      localStorage.removeItem('simple_budget_v1');
+      state.sum = 0;
+      state.pcPct = 40;
+      el('sum').value = '';
+      el('pcPct').value = 40;
+      setChipActive(40);
+      render();
+    }
+
+    function setChipActive(pct){
+      document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('active', Number(c.dataset.pct)===pct));
+    }
+
+    function render(){
+      const sum = Number(state.sum) || 0;
+      const pcPct = Number(state.pcPct) || 40;
+      const results = el('results');
+      results.innerHTML = '';
+
+      el('sumFmt').textContent = sum>0 ? fmt(sum) : '—';
+      el('pcPctLabel').textContent = pcPct + '%';
+
+      if(sum <= 0){
+        results.innerHTML = '<div class="box error"><strong>Впиши сумму</strong><span class="amt">и всё</span></div>';
+        return;
+      }
+
+      const core = pcPct + RESERVE_PCT;
+      if(core >= 90){
+        results.innerHTML = '<div class="box error"><strong>Слишком жёстко</strong><span class="amt">уменьши % на комп</span></div>';
+        return;
+      }
+
+      const pc = sum * (pcPct/100);
+      const reserve = sum * (RESERVE_PCT/100);
+      const rest = sum - pc - reserve;
+      const food = rest / 2;
+      const daily = rest / 2;
+
+      const rows = [
+        { cls:'pc', title:`🖥 Комп (${pcPct}%)`, value: pc },
+        { cls:'reserve', title:`🔒 Не трогаем (${RESERVE_PCT}%)`, value: reserve },
+        { cls:'food', title:`🍚 Еда (50% остатка)`, value: food },
+        { cls:'daily', title:`🚶 Повседневка (50% остатка)`, value: daily },
+      ];
+
+      rows.forEach(r=>{
+        const div = document.createElement('div');
+        div.className = 'box ' + r.cls;
+        div.innerHTML = `<strong>${r.title}</strong><span class="amt">${fmt(r.value)}</span>`;
+        results.appendChild(div);
+      });
+
+      const total = document.createElement('div');
+      total.className = 'box';
+      total.innerHTML = `<strong>Итого</strong><span class="amt">${fmt(sum)}</span>`;
+      results.appendChild(total);
+    }
+
+    function bind(){
+      el('sum').addEventListener('input', (e)=>{ state.sum = Number(e.target.value)||0; render(); });
+      el('pcPct').addEventListener('input', (e)=>{ state.pcPct = Number(e.target.value)||40; setChipActive(state.pcPct); render(); });
+      document.querySelectorAll('.chip').forEach(ch=>{
+        ch.addEventListener('click', ()=>{
+          const pct = Number(ch.dataset.pct);
+          state.pcPct = pct;
+          el('pcPct').value = pct;
+          setChipActive(pct);
+          render();
+        });
+      });
+      el('saveBtn').addEventListener('click', save);
+      el('resetBtn').addEventListener('click', resetAll);
+    }
+
+    load();
+    el('sum').value = state.sum || '';
+    el('pcPct').value = state.pcPct;
+    setChipActive(state.pcPct);
+    bind();
+    render();
+  </script>
+</body>
+</html>
